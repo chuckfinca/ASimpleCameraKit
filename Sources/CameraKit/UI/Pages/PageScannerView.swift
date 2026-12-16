@@ -12,7 +12,7 @@ public struct PageScannerView: View {
     let onCancel: () -> Void
     let onDone: () -> Void
 
-    @StateObject private var camera = CameraService(photoResolution: .maximum)
+    @StateObject private var camera: CameraService
     @State private var cameraState: CameraState = .starting
     @State private var retakingPageID: PageCaptureSession.Page.ID?
     @State private var isCapturing = false
@@ -29,8 +29,10 @@ public struct PageScannerView: View {
         case unavailable(String)
     }
 
-    public init(session: PageCaptureSession, onCancel: @escaping () -> Void, onDone: @escaping () -> Void) {
+    public init(session: PageCaptureSession, options: PageCaptureOptions = .standard,
+                onCancel: @escaping () -> Void, onDone: @escaping () -> Void) {
         self.session = session
+        _camera = StateObject(wrappedValue: CameraService(photoResolution: options.photoResolution))
         self.onCancel = onCancel
         self.onDone = onDone
     }

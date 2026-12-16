@@ -51,8 +51,9 @@ Keys may come in any order. The kit writes them sorted and pretty-printed.
 - **Upright in its pixels.** The photo's orientation is applied to the pixels before
   writing, and the file has no EXIF orientation tag. A reader can ignore orientation
   metadata entirely.
-- **Full resolution.** Nothing is scaled down. A camera page is as large as the camera's
-  photo (the app asks for the largest photo size the camera supports). A straightened page
+- **Full resolution.** Nothing is scaled down after capture. A camera page is as large as the
+  photo the camera was asked for (`PageCaptureOptions`; by default about 12 MP, 4032 × 3024 on
+  iPhones, and never under 3000 px on the long edge when the camera can do more). A straightened page
   is at least as large as the page's longest edges in the photo. A page from the photo
   library or Files keeps the size of the file it came from, which may be small.
 - No other metadata is kept (no location, no camera details).

@@ -3,14 +3,6 @@ import UIKit
 import Combine
 import SwiftUI
 
-/// How large a photo the camera is asked for.
-public enum PhotoResolution: Sendable {
-    /// What AVFoundation gives by default (12 MP on recent iPhones).
-    case standard
-    /// The largest size the camera's active format supports (up to 48 MP on recent iPhones).
-    case maximum
-}
-
 /// A service that manages camera functionality
 @MainActor
 public final class CameraService: NSObject, CameraServiceProtocol, ObservableObject {
@@ -221,19 +213,16 @@ private final class SessionQueue: @unchecked Sendable {
         session.addInput(videoInput)
         guard session.canAddOutput(photoOutput) else { throw CameraError.cannotAddOutput }
         session.addOutput(photoOutput)
-        if photoResolution == .maximum, let largest = largestPhotoDimensions(of: videoDevice) {
-            photoOutput.maxPhotoDimensions = largest
+        // Asked of the camera here, so a smaller choice is never captured large and scaled down.
+        if let dimensions = photoResolution.dimensions(from: videoDevice.activeFormat.supportedMaxPhotoDimensions) {
+            photoOutput.maxPhotoDimensions = dimensions
         }
-    }
-
-    private func largestPhotoDimensions(of device: AVCaptureDevice) -> CMVideoDimensions? {
-        device.activeFormat.supportedMaxPhotoDimensions.max { $0.width * $0.height < $1.width * $1.height }
     }
 
     private func photoSettings() -> AVCapturePhotoSettings {
         let settings = AVCapturePhotoSettings()
         settings.photoQualityPrioritization = photoOutput.maxPhotoQualityPrioritization
-        if photoResolution == .maximum {
+        if photoResolution != .standard {
             settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
         }
         return settings
