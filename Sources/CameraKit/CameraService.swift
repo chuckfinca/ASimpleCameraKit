@@ -51,6 +51,11 @@ public final class CameraService: NSObject, CameraServiceProtocol, ObservableObj
             .store(in: &cancellables)
     }
 
+    /// Whether this device has the back camera the service uses. False on the simulator. Doesn't ask permission.
+    public nonisolated static var hasBackCamera: Bool {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil
+    }
+
     // MARK: - Camera Permissions
 
     public func checkPermissions() async -> Bool {

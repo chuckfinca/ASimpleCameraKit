@@ -23,11 +23,19 @@ A modern, lightweight Swift Package for iOS camera functionality with robust ori
 - ⏳ **Loading Overlay** - Customizable loading spinner component
 - 📱 **Native iOS Behavior** - Mimics the native Camera app's interface rotation
 
+### Multi-page capture
+- **PageCaptureSession** - Ordered pages: add, retake, delete, reorder; processed one at a time off the main thread
+- **PageImageProcessor** - Upright pixels, page finding (Vision document segmentation), perspective correction, sRGB JPEG
+- **PageBundle** - Writes and reads page bundles; the format is specified in [PAGE_BUNDLE.md](PAGE_BUNDLE.md)
+- **PageScannerView / PageReviewView / PageBundleView** (UI) - Camera with Photos and Files import, review, and a bundle viewer
+
+Page finding returns nil on the simulator, where the segmentation model's answers are wrong.
+
 ## Requirements
 
 - iOS 16.0+
-- Swift 5.9+
-- Xcode 15.0+
+- Swift 6 (swift-tools 6.0; the package builds in the Swift 6 language mode)
+- Xcode 16.0+
 
 ## Installation
 
