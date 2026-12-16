@@ -18,7 +18,8 @@ public protocol CaptureCameraViewControllerDelegate: AnyObject {
     func captureCamera(_ controller: CaptureCameraViewController, didFailToCaptureWith error: Error)
 }
 
-/// Where a host's own controls go. They turn with the device, as the shutter and cancel button do.
+/// Where a host's own controls go. They stay still when the device turns: as in ContactCapture, only the shutter
+/// and cancel button turn.
 public enum CaptureCameraAccessorySlot: CaseIterable, Sendable {
     /// Top left, level with the cancel button (ContactCapture's location button).
     case topLeading
@@ -31,7 +32,7 @@ public enum CaptureCameraAccessorySlot: CaseIterable, Sendable {
 /// A full-screen camera, held in portrait: the live picture, a shutter, a cancel button, tap to focus, and slots
 /// for the host's own controls. The camera screen from ContactCapture, shared so its behaviour is got right once.
 ///
-/// The interface stays in portrait while the controls turn with the device, as in the Camera app. Presented full
+/// The interface stays in portrait; only the shutter and cancel button turn with the device. Presented full
 /// screen with UIKit it answers `.portrait` itself. Inside SwiftUI (a `.fullScreenCover`) it is never asked, so it
 /// also holds `InterfaceOrientationLock` while it is up; an app that rotates returns that from its app delegate.
 public final class CaptureCameraViewController: UIViewController {
@@ -249,7 +250,8 @@ public final class CaptureCameraViewController: UIViewController {
 
     func rotateControls(to orientation: UIDeviceOrientation, animated: Bool) {
         let transform = Self.controlTransform(for: orientation)
-        let controls = [captureButton, cancelButton] + CaptureCameraAccessorySlot.allCases.compactMap { accessoryContainers[$0] }
+        // Only these two, as in ContactCapture, where the round shutter makes its icon the one thing seen to turn.
+        let controls = [captureButton, cancelButton]
         let turn = { controls.forEach { $0.transform = transform } }
         if animated {
             UIView.animate(withDuration: 0.3, delay: 0, options: .curveEaseInOut, animations: turn)

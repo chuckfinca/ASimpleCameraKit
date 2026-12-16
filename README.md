@@ -24,7 +24,7 @@ A modern, lightweight Swift Package for iOS camera functionality with robust ori
 - 📱 **Native iOS Behavior** - Mimics the native Camera app's interface rotation
 
 ### Shared camera screen
-- **CaptureCameraViewController** (UI) - The full-screen camera from ContactCapture: live picture, shutter, cancel, tap to focus, controls that turn with the device; reports every photo and lets the app decide what's next
+- **CaptureCameraViewController** (UI) - The full-screen camera from ContactCapture: live picture, shutter, cancel, tap to focus, a shutter and cancel button that turn with the device; reports every photo and lets the app decide what's next
 - **CaptureCameraStyle** (UI) - Its look, ContactCapture's by default; **accessory slots** for an app's own controls
 - **InterfaceOrientationLock** (UI) - Keeps the camera screen in portrait in an app that rotates
 
@@ -197,7 +197,8 @@ import ASimpleCameraKitUI
 The camera screen ContactCapture took a long time to get right, shared so every app gets the same behaviour: a
 black, full-screen live picture held in portrait, a round 70 pt shutter, a cancel button at the top right, a
 spinner while a photo is taken, tap to focus with yellow corner brackets, an optional guidance band above the
-shutter, and controls that turn with the device (0.3 s) while the screen itself stays in portrait.
+shutter, and a shutter and cancel button that turn with the device (0.3 s) while the screen and everything else on it
+stay put, as in ContactCapture.
 
 It reports to its delegate and never closes itself: each photo (`CapturedPhoto`, with the camera's file `data`
 and a `UIImage` `image`), cancel, a camera that couldn't start (no camera, permission refused), and a photo that
@@ -231,7 +232,7 @@ style.focusIndicator.color = .systemTeal
 camera.style = style   // applied at once, also while the screen is up
 ```
 
-**Accessories.** Three slots take an app's own controls, which turn with the device like the built-in buttons:
+**Accessories.** Three slots take an app's own controls. They stay still when the device turns; only the shutter and cancel button turn, as in ContactCapture:
 `.topLeading` (level with cancel), `.bottomLeading` and `.bottomTrailing` (beside the shutter, centred on it).
 Put a UIKit view or a SwiftUI view in one; a SwiftUI view set again is updated in place. Accessories are hosted
 on their own, so they don't see the environment of the view that made them: set their colours yourself.

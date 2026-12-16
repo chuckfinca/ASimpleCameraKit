@@ -162,15 +162,17 @@ final class CaptureCameraTests: XCTestCase {
         XCTAssertEqual(angle(.faceUp), 0, accuracy: 0.0001)
     }
 
-    func testAccessoriesTurnWithTheShutterAndCancelButton() {
-        controller.setAccessory(Text("Done"), in: .bottomTrailing)
+    func testOnlyTheShutterAndCancelButtonTurnAccessoriesStayStill() {
+        for slot in CaptureCameraAccessorySlot.allCases {
+            controller.setAccessory(Text("Accessory"), in: slot)
+        }
         controller.rotateControls(to: .landscapeLeft, animated: false)
 
         let expected = CaptureCameraViewController.controlTransform(for: .landscapeLeft)
         XCTAssertEqual(controller.captureButton.transform, expected)
         XCTAssertEqual(controller.cancelButton.transform, expected)
         for slot in CaptureCameraAccessorySlot.allCases {
-            XCTAssertEqual(controller.accessoryContainers[slot]?.transform, expected, "\(slot)")
+            XCTAssertEqual(controller.accessoryContainers[slot]?.transform, .identity, "\(slot)")
         }
     }
 
