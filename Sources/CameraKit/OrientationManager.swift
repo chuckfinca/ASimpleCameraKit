@@ -4,7 +4,9 @@ import CoreMotion
 import AVFoundation
 
 /// Centralized manager for device orientation tracking using Core Motion for robustness.
-public class OrientationManager: ObservableObject {
+/// Main-actor isolated: its published values drive UI, and Core Motion delivers updates on the main queue.
+@MainActor
+public final class OrientationManager: ObservableObject {
     // MARK: - Published Properties
     @Published public private(set) var currentOrientation: UIDeviceOrientation = .portrait
     @Published public private(set) var lastValidOrientation: UIDeviceOrientation = .portrait
@@ -13,7 +15,6 @@ public class OrientationManager: ObservableObject {
 
     // MARK: - Private Properties
     private let motionManager = CMMotionManager()
-    private let queue = OperationQueue()
 
     // MARK: - Initialization
     public init() {
@@ -21,8 +22,8 @@ public class OrientationManager: ObservableObject {
         startTracking()
     }
 
-    deinit {
-        stopTracking()
+    isolated deinit {
+        motionManager.stopAccelerometerUpdates()
     }
 
     // MARK: - Public Methods
@@ -38,31 +39,23 @@ public class OrientationManager: ObservableObject {
         motionManager.accelerometerUpdateInterval = 0.1 // Increase update frequency for smoother rotation
         print("✅ OrientationManager: Starting Core Motion updates.")
 
-        motionManager.startAccelerometerUpdates(to: queue) { [weak self] (data, error) in
+        // The main queue: ten small updates a second, and the published values must change on the main actor.
+        motionManager.startAccelerometerUpdates(to: .main) { [weak self] (data, error) in
             guard let self = self, let data = data else { return }
-
-            // --- LOGGING THE RAW DATA ---
-            // print(String(format: "➡️ OrientationManager RAW DATA: x: %.2f, y: %.2f, z: %.2f", data.acceleration.x, data.acceleration.y, data.acceleration.z))
-
-            // --- DISCRETE ORIENTATION LOGIC ---
-            let newOrientation = self.orientation(from: data.acceleration)
-
-            // --- CONTINUOUS ANGLE LOGIC ---
-            // Calculate the angle using atan2. We use x and -y to map correctly to SwiftUI's coordinate space.
-            let angleInRadians = -atan2(data.acceleration.x, -data.acceleration.y)
-
-            DispatchQueue.main.async {
-                // --- Update discrete orientation ---
-                self.currentOrientation = newOrientation
-                if newOrientation.isValidForCapture && self.lastValidOrientation != newOrientation {
-                    print("✅ OrientationManager: >>> Publishing new valid discrete orientation: \(newOrientation.name)")
-                    self.lastValidOrientation = newOrientation
-                }
-
-                // --- Update continuous angle ---
-                self.continuousAngleRadians = angleInRadians
+            MainActor.assumeIsolated {
+                self.apply(data.acceleration)
             }
         }
+    }
+
+    private func apply(_ acceleration: CMAcceleration) {
+        let newOrientation = Self.orientation(from: acceleration)
+        currentOrientation = newOrientation
+        if newOrientation.isValidForCapture && lastValidOrientation != newOrientation {
+            lastValidOrientation = newOrientation
+        }
+        // atan2 of x and -y maps the device's tilt onto SwiftUI's rotation direction.
+        continuousAngleRadians = -atan2(acceleration.x, -acceleration.y)
     }
 
     public func stopTracking() {
@@ -71,7 +64,7 @@ public class OrientationManager: ObservableObject {
     }
 
     // MARK: - Private Methods
-    private func orientation(from acceleration: CMAcceleration) -> UIDeviceOrientation {
+    private nonisolated static func orientation(from acceleration: CMAcceleration) -> UIDeviceOrientation {
         if abs(acceleration.z) > 0.8 { return acceleration.z < 0 ? .faceUp : .faceDown }
         if acceleration.y < -0.6 { return .portrait }
         if acceleration.y > 0.6 { return .portraitUpsideDown }

@@ -44,7 +44,8 @@ struct RotatableContainerView<Content: View>: UIViewRepresentable {
         Coordinator()
     }
 
-    class Coordinator {
+    @MainActor
+    final class Coordinator {
         lazy var hostingController = UIHostingController<AnyView>(rootView: AnyView(EmptyView()))
     }
 }

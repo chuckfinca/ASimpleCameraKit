@@ -4,6 +4,7 @@ import Combine
 import SwiftUI
 
 /// Protocol defining the interface for a camera service
+@MainActor
 public protocol CameraServiceProtocol {
     /// The active capture session
     var captureSession: AVCaptureSession { get }

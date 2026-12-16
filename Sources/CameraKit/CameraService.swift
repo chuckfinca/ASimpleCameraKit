@@ -3,11 +3,21 @@ import UIKit
 import Combine
 import SwiftUI
 
+/// How large a photo the camera is asked for.
+public enum PhotoResolution: Sendable {
+    /// What AVFoundation gives by default (12 MP on recent iPhones).
+    case standard
+    /// The largest size the camera's active format supports (up to 48 MP on recent iPhones).
+    case maximum
+}
+
 /// A service that manages camera functionality
-public class CameraService: NSObject, CameraServiceProtocol, ObservableObject {
+@MainActor
+public final class CameraService: NSObject, CameraServiceProtocol, ObservableObject {
     // MARK: - Published Properties
 
-    public let captureSession = AVCaptureSession()
+    /// For a preview layer only. Configuration, start and stop happen on a background queue (`SessionQueue`).
+    public var captureSession: AVCaptureSession { sessionQueue.session }
     public let capturedImage = CurrentValueSubject<UIImage?, Never>(nil)
     public let deviceOrientation = CurrentValueSubject<UIDeviceOrientation, Never>(.portrait)
     public let isSessionRunning = CurrentValueSubject<Bool, Never>(false)
@@ -20,13 +30,14 @@ public class CameraService: NSObject, CameraServiceProtocol, ObservableObject {
 
     // MARK: - Private Properties
 
-    private let photoOutput = AVCapturePhotoOutput()
-    private var continuations = [CheckedContinuation<Void, Error>]()
+    private let sessionQueue: SessionQueue
+    private var cancellables = Set<AnyCancellable>()
 
     // MARK: - Initialization
 
-    public override init() {
+    public init(photoResolution: PhotoResolution = .standard) {
         self.orientationManager = OrientationManager()
+        self.sessionQueue = SessionQueue(photoResolution: photoResolution)
         super.init()
         setupOrientationSubscription()
     }
@@ -35,15 +46,9 @@ public class CameraService: NSObject, CameraServiceProtocol, ObservableObject {
         // Forward orientation updates from manager to the deviceOrientation subject
         orientationManager.$currentOrientation
             .sink { [weak self] newOrientation in
-            self?.deviceOrientation.send(newOrientation)
-        }
+                self?.deviceOrientation.send(newOrientation)
+            }
             .store(in: &cancellables)
-    }
-
-    private var cancellables = Set<AnyCancellable>()
-
-    deinit {
-        cancellables.forEach { $0.cancel() }
     }
 
     // MARK: - Camera Permissions
@@ -71,170 +76,47 @@ public class CameraService: NSObject, CameraServiceProtocol, ObservableObject {
         guard await checkPermissions() else {
             throw CameraError.accessDenied
         }
-
-        try await setupCaptureSession()
-    }
-
-
-    private func setupCaptureSession() async throws {
-        guard !captureSession.isRunning else {
-            print("CameraService setup called, but session is already running. Ignoring.")
-            return
-        }
-
-        // No need to tear down, this should only run once.
-        guard captureSession.inputs.isEmpty else {
-            print("CameraService setup called, but inputs already exist. Ignoring.")
-            return
-        }
-
-        guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
-            throw CameraError.cameraUnavailable
-        }
-
-        do {
-            let videoInput = try AVCaptureDeviceInput(device: videoDevice)
-            if videoDevice.isFocusModeSupported(.continuousAutoFocus) {
-                try videoDevice.lockForConfiguration()
-                videoDevice.focusMode = .continuousAutoFocus
-                videoDevice.unlockForConfiguration()
-            }
-
-            captureSession.beginConfiguration()
-            if captureSession.canAddInput(videoInput) {
-                captureSession.addInput(videoInput)
-            } else {
-                captureSession.commitConfiguration()
-                throw CameraError.cannotAddInput
-            }
-            if captureSession.canAddOutput(photoOutput) {
-                captureSession.addOutput(photoOutput)
-            } else {
-                captureSession.commitConfiguration()
-                throw CameraError.cannotAddOutput
-            }
-            captureSession.commitConfiguration()
-            print("✅ CameraService: Capture session configured successfully.")
-        } catch {
-            throw error
-        }
+        try await sessionQueue.configure()
     }
 
     // MARK: - Session Control
 
     public func startSession() async {
-        guard !captureSession.isRunning else {
-            print("CameraService - Session already running")
-            return
-        }
-
-        print("CameraService - Starting session")
-
-        // Use a single detached task to run on background thread and wait for completion
-        await Task.detached(priority: .userInitiated) {
-            self.captureSession.startRunning()
-
-            await MainActor.run {
-                print("CameraService - Session started, updating state")
-                self.isSessionRunning.send(true)
-            }
-        }.value
+        await sessionQueue.start()
+        isSessionRunning.send(true)
     }
 
     public func stopSession() async {
-        guard captureSession.isRunning else { return }
-
-        print("CameraService - Stopping session")
-
-        await Task.detached(priority: .userInitiated) {
-            self.captureSession.stopRunning()
-
-            await MainActor.run {
-                self.isSessionRunning.send(false)
-            }
-        }.value
+        await sessionQueue.stop()
+        isSessionRunning.send(false)
     }
 
     // MARK: - Photo Capture
 
+    /// Captures a photo and publishes it on `capturedImage`.
     public func capturePhoto() async throws {
-        return try await withCheckedThrowingContinuation { [weak self] (continuation: CheckedContinuation<Void, Error>) in
-            guard let self = self else {
-                continuation.resume(throwing: CameraError.unknownError)
-                return
-            }
+        let data = try await capturePhotoData()
+        guard let image = UIImage(data: data) else { throw CameraError.photoCaptureFailed }
+        capturedImage.send(image)
+    }
 
-            self.continuations.append(continuation)
-
-            // Store current device orientation from the orientation manager
-            let currentOrientation = self.orientationManager.captureOrientation
-            self.deviceOrientation.send(currentOrientation)
-
-            // Set up photo settings
-            let photoSettings = AVCapturePhotoSettings()
-
-
-            // Ensure metadata is preserved including EXIF
-            if #available(iOS 16.0, *) {
-                // Modern way to specify high quality on iOS 16+
-                // Optional: Set dimensions if you need specific size
-                // photoSettings.maxPhotoDimensions = CMVideoDimensions(width: 4032, height: 3024)
-            } else {
-                // For iOS 15 and earlier, check if high resolution is supported
-                if self.photoOutput.isHighResolutionCaptureEnabled {
-                    photoSettings.isHighResolutionPhotoEnabled = true
-                }
-            }
-
-            // Ensure photo quality prioritization is supported
-            if #available(iOS 15.0, *) {
-                let maxPrioritization = self.photoOutput.maxPhotoQualityPrioritization
-                photoSettings.photoQualityPrioritization = maxPrioritization
-            }
-
-            // Add orientation data to EXIF metadata for more reliable orientation handling
-            let orientationMetadata = [
-                kCGImagePropertyOrientation: currentOrientation.cgImagePropertyOrientation.rawValue
-            ]
-
-            photoSettings.metadata = [
-                kCGImagePropertyExifDictionary as String: orientationMetadata
-            ] as [String: Any]
-
-            print("CameraService - Capturing photo with orientation: \(currentOrientation.rawValue)")
-
-            // Capture photo
-            self.photoOutput.capturePhoto(with: photoSettings, delegate: self)
-        }
+    /// Captures a photo and returns its file data (HEIC or JPEG).
+    ///
+    /// The pixels are as the sensor reads them; the file's orientation tag says how to turn them upright,
+    /// taken from `orientationManager.captureOrientation` at the moment of capture.
+    public func capturePhotoData() async throws -> Data {
+        let orientation = orientationManager.captureOrientation
+        deviceOrientation.send(orientation)
+        return try await sessionQueue.capture(orientation: orientation)
     }
 
     public func focus(at point: CGPoint, in previewLayer: AVCaptureVideoPreviewLayer) {
         let devicePoint = previewLayer.captureDevicePointConverted(fromLayerPoint: point)
-
-        guard let device = (captureSession.inputs.first as? AVCaptureDeviceInput)?.device else { return }
-
-        do {
-            try device.lockForConfiguration()
-
-            if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
-                device.focusPointOfInterest = devicePoint
-                device.focusMode = .autoFocus
-            }
-
-            if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose) {
-                device.exposurePointOfInterest = devicePoint
-                device.exposureMode = .autoExpose
-            }
-
-            device.unlockForConfiguration()
-        } catch {
-            print("CameraService: Could not lock device for focus configuration: \(error)")
-        }
+        sessionQueue.focus(at: devicePoint)
     }
 
     public func clearCapturedImage() {
         capturedImage.send(nil)
-        print("CameraService: Cleared capturedImage.")
     }
 
     /// Returns the current device orientation
@@ -244,45 +126,175 @@ public class CameraService: NSObject, CameraServiceProtocol, ObservableObject {
     }
 }
 
-// MARK: - AVCapturePhotoCaptureDelegate
+// MARK: - Session queue
 
-extension CameraService: AVCapturePhotoCaptureDelegate {
-    public func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        // Get the continuation to resume
-        guard let continuation = continuations.first else { return }
-        continuations.removeFirst()
+/// Owns the `AVCaptureSession` and its photo output, and touches them only on its own serial queue, as Apple's
+/// AVCam sample does: starting a session blocks for a noticeable time, so it must stay off the main thread.
+///
+/// `@unchecked Sendable` because AVFoundation's session classes aren't marked `Sendable`; every use of `session`,
+/// `photoOutput` and the device below goes through `queue`. The exception is `session` handed out for
+/// `AVCaptureVideoPreviewLayer`, which only reads it.
+private final class SessionQueue: @unchecked Sendable {
+    let session = AVCaptureSession()
+    private let photoOutput = AVCapturePhotoOutput()
+    private let photoResolution: PhotoResolution
+    private let queue = DispatchQueue(label: "ASimpleCameraKit.session")
+    /// AVFoundation doesn't keep a capture's delegate alive, so it is kept here until the photo arrives.
+    private var capturesInFlight: [Int64: PhotoCaptureDelegate] = [:]
 
-        if let error = error {
+    init(photoResolution: PhotoResolution) {
+        self.photoResolution = photoResolution
+    }
+
+    func configure() async throws {
+        try await run { try self.configureOnQueue() }
+    }
+
+    func start() async {
+        await run { if !self.session.isRunning { self.session.startRunning() } }
+    }
+
+    func stop() async {
+        await run { if self.session.isRunning { self.session.stopRunning() } }
+    }
+
+    /// The photo's file data, with an orientation tag for `orientation`.
+    func capture(orientation: UIDeviceOrientation) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                let settings = self.photoSettings()
+                self.rotateConnection(to: orientation)
+                let uniqueID = settings.uniqueID
+                let delegate = PhotoCaptureDelegate(continuation: continuation) {
+                    self.queue.async { self.capturesInFlight[uniqueID] = nil }
+                }
+                self.capturesInFlight[uniqueID] = delegate
+                self.photoOutput.capturePhoto(with: settings, delegate: delegate)
+            }
+        }
+    }
+
+    func focus(at devicePoint: CGPoint) {
+        queue.async {
+            guard let device = (self.session.inputs.first as? AVCaptureDeviceInput)?.device else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus) {
+                    device.focusPointOfInterest = devicePoint
+                    device.focusMode = .autoFocus
+                }
+                if device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose) {
+                    device.exposurePointOfInterest = devicePoint
+                    device.exposureMode = .autoExpose
+                }
+                device.unlockForConfiguration()
+            } catch {
+                print("CameraService: Could not lock device for focus configuration: \(error)")
+            }
+        }
+    }
+
+    // MARK: On the queue
+
+    private func configureOnQueue() throws {
+        // Configured once; a second prepare is a no-op.
+        guard session.inputs.isEmpty else { return }
+        guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+            throw CameraError.cameraUnavailable
+        }
+        let videoInput = try AVCaptureDeviceInput(device: videoDevice)
+        if videoDevice.isFocusModeSupported(.continuousAutoFocus) {
+            try videoDevice.lockForConfiguration()
+            videoDevice.focusMode = .continuousAutoFocus
+            videoDevice.unlockForConfiguration()
+        }
+
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        session.sessionPreset = .photo
+        guard session.canAddInput(videoInput) else { throw CameraError.cannotAddInput }
+        session.addInput(videoInput)
+        guard session.canAddOutput(photoOutput) else { throw CameraError.cannotAddOutput }
+        session.addOutput(photoOutput)
+        if photoResolution == .maximum, let largest = largestPhotoDimensions(of: videoDevice) {
+            photoOutput.maxPhotoDimensions = largest
+        }
+    }
+
+    private func largestPhotoDimensions(of device: AVCaptureDevice) -> CMVideoDimensions? {
+        device.activeFormat.supportedMaxPhotoDimensions.max { $0.width * $0.height < $1.width * $1.height }
+    }
+
+    private func photoSettings() -> AVCapturePhotoSettings {
+        let settings = AVCapturePhotoSettings()
+        settings.photoQualityPrioritization = photoOutput.maxPhotoQualityPrioritization
+        if photoResolution == .maximum {
+            settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
+        }
+        return settings
+    }
+
+    /// The photo's orientation tag comes from the connection's rotation, set here just before capture.
+    private func rotateConnection(to orientation: UIDeviceOrientation) {
+        guard let connection = photoOutput.connection(with: .video) else { return }
+        if #available(iOS 17.0, *) {
+            let angle = orientation.backCameraRotationAngle
+            if connection.isVideoRotationAngleSupported(angle) {
+                connection.videoRotationAngle = angle
+            }
+        } else if let videoOrientation = AVCaptureVideoOrientation(deviceOrientation: orientation),
+                  connection.isVideoOrientationSupported {
+            connection.videoOrientation = videoOrientation
+        }
+    }
+
+    private func run(_ work: @escaping @Sendable () throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async { continuation.resume(with: Result { try work() }) }
+        }
+    }
+
+    private func run(_ work: @escaping @Sendable () -> Void) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async {
+                work()
+                continuation.resume()
+            }
+        }
+    }
+}
+
+/// Receives one photo and hands its file data to the waiting capture. Immutable, so it is `Sendable`.
+private final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate, Sendable {
+    private let continuation: CheckedContinuation<Data, Error>
+    private let finished: @Sendable () -> Void
+
+    init(continuation: CheckedContinuation<Data, Error>, finished: @escaping @Sendable () -> Void) {
+        self.continuation = continuation
+        self.finished = finished
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        if let error {
             continuation.resume(throwing: error)
-            return
-        }
-
-        guard let imageData = photo.fileDataRepresentation(),
-            let image = UIImage(data: imageData) else {
+        } else if let data = photo.fileDataRepresentation() {
+            continuation.resume(returning: data)
+        } else {
             continuation.resume(throwing: CameraError.photoCaptureFailed)
-            return
         }
-
-        capturedImage.send(image)
-        continuation.resume()
+        finished()
     }
 }
 
 extension UIDeviceOrientation {
-    var cgImagePropertyOrientation: CGImagePropertyOrientation {
+    /// Degrees to rotate the back camera's landscape sensor image so it reads upright in this orientation.
+    var backCameraRotationAngle: CGFloat {
         switch self {
-        case .portrait:
-            return .right // 6
-        case .portraitUpsideDown:
-            return .left // 8
-        case .landscapeLeft:
-            return .down // 3
-        case .landscapeRight:
-            return .up // 1
-        case .faceUp, .faceDown, .unknown:
-            return .right // Default to portrait (6)
-        @unknown default:
-            return .right
+        case .portrait: return 90
+        case .portraitUpsideDown: return 270
+        case .landscapeLeft: return 0
+        case .landscapeRight: return 180
+        default: return 90
         }
     }
 }
