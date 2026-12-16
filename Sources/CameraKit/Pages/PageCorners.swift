@@ -15,6 +15,27 @@ public struct PageCorners: Sendable, Equatable {
         self.bottomLeft = bottomLeft
     }
 
+    /// The corners of a whole image of this size: straightening with them changes nothing.
+    public static func whole(_ size: CGSize) -> PageCorners {
+        PageCorners(topLeft: CGPoint(x: 0, y: size.height), topRight: CGPoint(x: size.width, y: size.height),
+                    bottomRight: CGPoint(x: size.width, y: 0), bottomLeft: .zero)
+    }
+
+    /// Whether these corners can be straightened: a convex quadrilateral, not crossed over or mirrored (top left
+    /// really above and left of the rest), and not squashed thinner than `minimumSide` pixels.
+    public func isUsable(minimumSide: CGFloat = 8) -> Bool {
+        let points = [topLeft, topRight, bottomRight, bottomLeft]
+        for index in points.indices {
+            let previous = points[(index + 3) % 4], current = points[index], next = points[(index + 1) % 4]
+            let incoming = CGVector(dx: current.x - previous.x, dy: current.y - previous.y)
+            let outgoing = CGVector(dx: next.x - current.x, dy: next.y - current.y)
+            // Going top left → top right → bottom right → bottom left with y up turns clockwise at every corner.
+            let turn = incoming.dx * outgoing.dy - incoming.dy * outgoing.dx
+            guard turn < 0, hypot(outgoing.dx, outgoing.dy) >= minimumSide else { return false }
+        }
+        return area >= minimumSide * minimumSide
+    }
+
     /// Area of the quadrilateral (shoelace formula), in square pixels.
     public var area: CGFloat {
         let points = [topLeft, topRight, bottomRight, bottomLeft]

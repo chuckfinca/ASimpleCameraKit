@@ -28,6 +28,8 @@ A modern, lightweight Swift Package for iOS camera functionality with robust ori
 - **PageImageProcessor** - Upright pixels, page finding (Vision document segmentation), perspective correction, sRGB JPEG
 - **PageBundle** - Writes and reads page bundles; the format is specified in [PAGE_BUNDLE.md](PAGE_BUNDLE.md)
 - **PageScannerView / PageReviewView / PageBundleView** (UI) - Camera with Photos and Files import, review, and a bundle viewer
+- **PageCornerEditor** (UI) - Drag a page's four corners over the photo; the page is straightened to them
+- **PageCaptureOptions / PhotoResolution** - The camera's photo size (12 MP by default), asked of AVFoundation, not scaled afterwards
 
 Page finding returns nil on the simulator, where the segmentation model's answers are wrong.
 

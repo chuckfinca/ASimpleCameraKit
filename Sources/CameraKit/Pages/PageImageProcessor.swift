@@ -125,6 +125,17 @@ public enum PageImageProcessor {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
     }
 
+    /// Straightens an already processed page again with corners the user placed. Reads the upright photo written
+    /// by `process`, so the result is the same as if the page had been found there.
+    public static func straighten(_ page: ProcessedPage, with corners: PageCorners, into directory: URL) throws -> ProcessedPage {
+        guard let photo = CIImage(contentsOf: page.photoFile) else { throw PageImageError.unreadableImage }
+        let upright = normalized(photo)
+        let file = directory.appendingPathComponent("\(UUID().uuidString)-straightened.jpg", isDirectory: false)
+        try writeJPEG(correctPerspective(of: upright, corners: corners), to: file)
+        return ProcessedPage(photoFile: page.photoFile, straightenedFile: file, corners: corners,
+                             photoPixelSize: page.photoPixelSize)
+    }
+
     // MARK: The whole step
 
     /// Reads a photo, finds the page and writes the results into `directory`: always the upright photo, and the

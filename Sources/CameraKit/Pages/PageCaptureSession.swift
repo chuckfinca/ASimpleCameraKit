@@ -107,6 +107,21 @@ public final class PageCaptureSession: ObservableObject {
         pages[index].usesStraightened = usesStraightened
     }
 
+    /// Straightens a page again with corners the user placed, and uses the straightened page. The page keeps
+    /// showing its current image until the new one is ready. Unusable corners are ignored.
+    public func setCorners(_ corners: PageCorners, for id: Page.ID) {
+        guard corners.isUsable(), let processed = pages.first(where: { $0.id == id })?.processed else { return }
+        let jobID = UUID()
+        currentJobs[id] = jobID
+        let directory = workingDirectory
+        enqueue { [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try PageImageProcessor.straighten(processed, with: corners, into: directory) }
+            }.value
+            self?.finishStraightening(pageID: id, jobID: jobID, replacing: processed, result: result)
+        }
+    }
+
     /// Returns once every page added so far has been processed.
     public func waitUntilProcessed() async {
         await lastJob?.value
@@ -141,16 +156,37 @@ public final class PageCaptureSession: ObservableObject {
     private func process(_ input: PageInput, for pageID: Page.ID) {
         let jobID = UUID()
         currentJobs[pageID] = jobID
-        let previous = lastJob
         let directory = workingDirectory
         let processor = processor
-        lastJob = Task { [weak self] in
-            await previous?.value
+        enqueue { [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
                 Result { try processor(input, directory) }
             }.value
             self?.finish(pageID: pageID, jobID: jobID, result: result)
         }
+    }
+
+    /// Runs `job` after every job before it, so photos are processed one at a time.
+    private func enqueue(_ job: @escaping @MainActor () async -> Void) {
+        let previous = lastJob
+        lastJob = Task {
+            await previous?.value
+            await job()
+        }
+    }
+
+    private func finishStraightening(pageID: Page.ID, jobID: UUID, replacing old: ProcessedPage,
+                                     result: Result<ProcessedPage, Error>) {
+        guard case .success(let straightened) = result else { return } // the page keeps what it had
+        guard currentJobs[pageID] == jobID, let index = pages.firstIndex(where: { $0.id == pageID }),
+              pages[index].processed == old else {
+            if let file = straightened.straightenedFile { try? FileManager.default.removeItem(at: file) }
+            return
+        }
+        currentJobs[pageID] = nil
+        if let oldFile = old.straightenedFile { try? FileManager.default.removeItem(at: oldFile) }
+        pages[index].state = .ready(straightened)
+        pages[index].usesStraightened = true
     }
 
     private func finish(pageID: Page.ID, jobID: UUID, result: Result<ProcessedPage, Error>) {

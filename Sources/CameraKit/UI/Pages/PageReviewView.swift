@@ -7,6 +7,12 @@ public struct PageReviewView: View {
     @ObservedObject var session: PageCaptureSession
     let onRetake: (PageCaptureSession.Page.ID) -> Void
     let onClose: () -> Void
+    @State private var adjustingPage: AdjustedPage?
+
+    private struct AdjustedPage: Identifiable {
+        let id: PageCaptureSession.Page.ID
+        let processed: ProcessedPage
+    }
 
     public init(session: PageCaptureSession,
                 onRetake: @escaping (PageCaptureSession.Page.ID) -> Void,
@@ -26,7 +32,8 @@ public struct PageReviewView: View {
                 }
                 Section {
                     ForEach(Array(session.pages.enumerated()), id: \.element.id) { index, page in
-                        PageRow(number: index + 1, page: page, session: session, onRetake: onRetake)
+                        PageRow(number: index + 1, page: page, session: session, onRetake: onRetake,
+                                onAdjustCorners: { adjustingPage = page.processed.map { AdjustedPage(id: page.id, processed: $0) } })
                     }
                     .onMove(perform: session.movePages)
                     .onDelete { offsets in
@@ -37,6 +44,12 @@ public struct PageReviewView: View {
                 } footer: {
                     Text("Hold and drag a page to move it. Swipe left to delete.")
                 }
+            }
+            .fullScreenCover(item: $adjustingPage) { adjusting in
+                PageCornerEditor(page: adjusting.processed, onDone: { corners in
+                    session.setCorners(corners, for: adjusting.id)
+                    adjustingPage = nil
+                }, onCancel: { adjustingPage = nil })
             }
             .navigationTitle("Pages")
             .navigationBarTitleDisplayMode(.inline)
@@ -53,6 +66,7 @@ private struct PageRow: View {
     let page: PageCaptureSession.Page
     @ObservedObject var session: PageCaptureSession
     let onRetake: (PageCaptureSession.Page.ID) -> Void
+    let onAdjustCorners: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -66,6 +80,9 @@ private struct PageRow: View {
             Spacer()
             Menu {
                 Button { onRetake(page.id) } label: { Label("Retake", systemImage: "camera") }
+                if page.processed != nil {
+                    Button(action: onAdjustCorners) { Label("Adjust corners", systemImage: "crop") }
+                }
                 if page.processed?.straightenedFile != nil {
                     Button {
                         session.setUsesStraightened(!page.usesStraightened, for: page.id)
@@ -73,7 +90,7 @@ private struct PageRow: View {
                         if page.usesStraightened {
                             Label("Use whole photo", systemImage: "photo")
                         } else {
-                            Label("Use straightened page", systemImage: "crop")
+                            Label("Use straightened page", systemImage: "doc.viewfinder")
                         }
                     }
                 }
@@ -83,7 +100,6 @@ private struct PageRow: View {
             }
             .accessibilityLabel("Page \(number) options")
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var detail: String {
