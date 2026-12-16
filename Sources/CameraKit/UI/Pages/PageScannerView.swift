@@ -3,9 +3,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 import ASimpleCameraKit
 
-/// A full-screen capture of several pages: the camera, plus photos from the library or Files, then a review to
-/// reorder, retake and delete. The pages collect in `session`; the caller writes the bundle on Done.
+/// A full-screen capture of several pages: the shared camera screen (`CaptureCameraView`), plus photos from the
+/// library or Files, then a review to reorder, retake and delete. The pages collect in `session`; the caller writes
+/// the bundle on Done. The camera stays up for page after page.
 ///
+/// It stays in portrait; in an app that rotates, that needs the app delegate to return
+/// `InterfaceOrientationLock.supportedOrientations`.
 /// Without a camera (the simulator, or permission refused) it still works from Photos and Files.
 public struct PageScannerView: View {
     @ObservedObject var session: PageCaptureSession
@@ -13,21 +16,14 @@ public struct PageScannerView: View {
     let onDone: () -> Void
 
     @StateObject private var camera: CameraService
-    @State private var cameraState: CameraState = .starting
+    /// Set when the camera couldn't start; the screen then offers Photos and Files.
+    @State private var cameraUnavailableReason: String?
     @State private var retakingPageID: PageCaptureSession.Page.ID?
-    @State private var isCapturing = false
-    @State private var flash = false
     @State private var showsReview = false
     @State private var showsPhotoPicker = false
     @State private var showsFileImporter = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var importError: String?
-
-    private enum CameraState: Equatable {
-        case starting
-        case ready
-        case unavailable(String)
-    }
 
     public init(session: PageCaptureSession, options: PageCaptureOptions = .standard,
                 onCancel: @escaping () -> Void, onDone: @escaping () -> Void) {
@@ -38,19 +34,25 @@ public struct PageScannerView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            ZStack {
-                cameraArea
-                if flash { Color.white.opacity(0.6).allowsHitTesting(false) }
-            }
+        ZStack {
+            CaptureCameraView(
+                cameraService: camera,
+                style: cameraStyle,
+                accessories: [
+                    .topLeading: AnyView(addFromLibraryMenu),
+                    .bottomLeading: AnyView(reviewButton),
+                    .bottomTrailing: AnyView(doneButton),
+                ],
+                onCapture: { photo in add(.data(photo.data), source: .camera) },
+                onCancel: onCancel,
+                onFailToStart: { error in cameraUnavailableReason = Self.reason(for: error) },
+                onFailToCapture: { error in importError = error.localizedDescription })
+            .ignoresSafeArea()
+
+            if let cameraUnavailableReason { cameraUnavailable(reason: cameraUnavailableReason) }
             if let retakingNumber { retakeBanner(pageNumber: retakingNumber) }
-            bottomBar
         }
         .background(Color.black.ignoresSafeArea())
-        .foregroundStyle(.white)
-        .task { await startCamera() }
-        .onDisappear { Task { await camera.stopSession() } }
         .sheet(isPresented: $showsReview) {
             PageReviewView(session: session, onRetake: { id in
                 retakingPageID = id
@@ -81,77 +83,85 @@ public struct PageScannerView: View {
 
     // MARK: Parts
 
-    private var topBar: some View {
-        HStack {
-            Button("Cancel", action: onCancel)
-            Spacer()
-            Text(pageCountText).font(.headline).monospacedDigit()
-            Spacer()
-            Button("Done", action: onDone)
-                .fontWeight(.semibold)
-                .disabled(session.pages.isEmpty)
-                .accessibilityIdentifier("pageScannerDone")
-        }
-        .padding(.horizontal)
-        .frame(height: 44)
+    /// The shared camera's look, ContactCapture's, with the scanner's own words.
+    private var cameraStyle: CaptureCameraStyle {
+        var style = CaptureCameraStyle()
+        style.shutter.accessibilityLabel = retakingPageID == nil ? "Take page" : "Retake page"
+        return style
     }
 
-    @ViewBuilder
-    private var cameraArea: some View {
-        switch cameraState {
-        case .ready:
-            CameraPreview(camera: camera)
-        case .starting:
-            ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .unavailable(let reason):
-            VStack(spacing: 12) {
-                Image(systemName: "camera.fill").font(.largeTitle).foregroundStyle(.secondary)
-                Text(reason).font(.headline)
-                Text("You can still add pages from Photos or Files.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                HStack {
-                    Button { showsPhotoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
-                    Button { showsFileImporter = true } label: { Label("Files", systemImage: "folder") }
-                }
-                .buttonStyle(.bordered)
-                .tint(.white)
-            }
-            .multilineTextAlignment(.center)
-            .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private func retakeBanner(pageNumber: Int) -> some View {
-        HStack {
-            Text("Retaking page \(pageNumber)").font(.subheadline.weight(.semibold))
-            Spacer()
-            Button("Keep it") { retakingPageID = nil }
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(Color.yellow.opacity(0.25))
-    }
-
-    private var bottomBar: some View {
-        HStack {
-            Button { showsReview = true } label: { lastPageThumbnail }
-                .disabled(session.pages.isEmpty)
-                .accessibilityLabel("Review pages")
-                .accessibilityIdentifier("reviewPages")
-            Spacer()
-            shutterButton
-            Spacer()
-            Menu {
-                Button { showsPhotoPicker = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+    private func cameraUnavailable(reason: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "camera.fill").font(.largeTitle).foregroundStyle(.secondary)
+            Text(reason).font(.headline)
+            Text("You can still add pages from Photos or Files.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            HStack {
+                Button { showsPhotoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
                 Button { showsFileImporter = true } label: { Label("Files", systemImage: "folder") }
-            } label: {
-                Image(systemName: "photo.on.rectangle.angled").font(.title2).frame(width: 60, height: 60)
             }
-            .accessibilityLabel("Add from Photos or Files")
+            .buttonStyle(.bordered)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
+        .foregroundStyle(.white)
+        .tint(.white)
+        .multilineTextAlignment(.center)
+        .padding()
+    }
+
+    /// Below the cancel button, so it doesn't cover the camera's controls.
+    private func retakeBanner(pageNumber: Int) -> some View {
+        VStack {
+            HStack {
+                Text("Retaking page \(pageNumber)").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Keep it") { retakingPageID = nil }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+            .foregroundStyle(.white)
+            .tint(.yellow)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.5)))
+            .padding(.horizontal, 20)
+            .padding(.top, 48)
+            Spacer()
+        }
+    }
+
+    // The accessories below are hosted by the camera screen apart from this view, so they set their own colours.
+
+    private var addFromLibraryMenu: some View {
+        Menu {
+            Button { showsPhotoPicker = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+            Button { showsFileImporter = true } label: { Label("Files", systemImage: "folder") }
+        } label: {
+            // Sized and coloured like ContactCapture's location button, which has this place on its screen.
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(Color.gray.opacity(0.7)))
+        }
+        .accessibilityLabel("Add from Photos or Files")
+    }
+
+    private var reviewButton: some View {
+        Button { showsReview = true } label: { lastPageThumbnail }
+            .disabled(session.pages.isEmpty)
+            .accessibilityLabel("Review pages")
+            .accessibilityValue(pageCountText)
+            .accessibilityIdentifier("reviewPages")
+    }
+
+    private var doneButton: some View {
+        Button("Done", action: onDone)
+            .font(.headline)
+            .foregroundStyle(.black)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Capsule().fill(Color.white))
+            .opacity(session.pages.isEmpty ? 0.4 : 1)
+            .disabled(session.pages.isEmpty)
+            .accessibilityIdentifier("pageScannerDone")
     }
 
     private var lastPageThumbnail: some View {
@@ -162,26 +172,15 @@ public struct PageScannerView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                 Text("\(session.pages.count)")
                     .font(.caption2.bold()).monospacedDigit()
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .background(Capsule().fill(Color.accentColor))
                     .offset(x: 6, y: -6)
             } else {
-                RoundedRectangle(cornerRadius: 4).stroke(Color.secondary, lineWidth: 1).frame(width: 48, height: 60)
+                RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.6), lineWidth: 1).frame(width: 48, height: 60)
             }
         }
         .frame(width: 60, height: 60)
-    }
-
-    private var shutterButton: some View {
-        Button(action: { Task { await capture() } }) {
-            ZStack {
-                Circle().stroke(Color.white, lineWidth: 4).frame(width: 72, height: 72)
-                Circle().fill(Color.white).frame(width: 60, height: 60)
-            }
-        }
-        .disabled(cameraState != .ready || isCapturing)
-        .opacity(cameraState == .ready ? 1 : 0.3)
-        .accessibilityLabel(retakingPageID == nil ? "Take page" : "Retake page")
     }
 
     private var pageCountText: String {
@@ -198,31 +197,9 @@ public struct PageScannerView: View {
 
     // MARK: Actions
 
-    private func startCamera() async {
-        guard CameraService.hasBackCamera else {
-            cameraState = .unavailable("No camera")
-            return
-        }
-        do {
-            try await camera.prepareSession()
-            await camera.startSession()
-            cameraState = .ready
-        } catch {
-            cameraState = .unavailable(error.localizedDescription)
-        }
-    }
-
-    private func capture() async {
-        isCapturing = true
-        defer { isCapturing = false }
-        withAnimation(.easeOut(duration: 0.15)) { flash = true }
-        do {
-            let data = try await camera.capturePhotoData()
-            add(.data(data), source: .camera)
-        } catch {
-            importError = error.localizedDescription
-        }
-        withAnimation(.easeOut(duration: 0.15)) { flash = false }
+    /// Shown on the screen in place of the camera.
+    private static func reason(for error: Error) -> String {
+        (error as? CameraError) == .cameraUnavailable ? "No camera" : error.localizedDescription
     }
 
     /// In the order they were picked; loaded one after another so the pages keep that order.

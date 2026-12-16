@@ -32,7 +32,7 @@ let package = Package(
 
         .testTarget(
             name: "ASimpleCameraKitTests",
-            dependencies: ["ASimpleCameraKit"],
+            dependencies: ["ASimpleCameraKit", "ASimpleCameraKitUI"],
             path: "Tests/CameraKitTests"),
     ]
 )

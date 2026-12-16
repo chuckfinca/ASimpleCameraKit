@@ -70,6 +70,8 @@ public final class CameraService: NSObject, CameraServiceProtocol, ObservableObj
     /// A unified public method to prepare the camera.
     /// This is the recommended way to get the camera ready.
     public func prepareSession() async throws {
+        // Checked before permission, so a device without the camera (the simulator) isn't asked for one it can't use.
+        guard Self.hasBackCamera else { throw CameraError.cameraUnavailable }
         guard await checkPermissions() else {
             throw CameraError.accessDenied
         }

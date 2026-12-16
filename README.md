@@ -23,6 +23,11 @@ A modern, lightweight Swift Package for iOS camera functionality with robust ori
 - ⏳ **Loading Overlay** - Customizable loading spinner component
 - 📱 **Native iOS Behavior** - Mimics the native Camera app's interface rotation
 
+### Shared camera screen
+- **CaptureCameraViewController** (UI) - The full-screen camera from ContactCapture: live picture, shutter, cancel, tap to focus, controls that turn with the device; reports every photo and lets the app decide what's next
+- **CaptureCameraStyle** (UI) - Its look, ContactCapture's by default; **accessory slots** for an app's own controls
+- **InterfaceOrientationLock** (UI) - Keeps the camera screen in portrait in an app that rotates
+
 ### Multi-page capture
 - **PageCaptureSession** - Ordered pages: add, retake, delete, reorder; processed one at a time off the main thread
 - **PageImageProcessor** - Upright pixels, page finding (Vision document segmentation), perspective correction, sRGB JPEG
@@ -186,6 +191,97 @@ import ASimpleCameraKitUI
 ```
 
 ### Available Components
+
+#### Shared camera screen (CaptureCameraViewController)
+
+The camera screen ContactCapture took a long time to get right, shared so every app gets the same behaviour: a
+black, full-screen live picture held in portrait, a round 70 pt shutter, a cancel button at the top right, a
+spinner while a photo is taken, tap to focus with yellow corner brackets, an optional guidance band above the
+shutter, and controls that turn with the device (0.3 s) while the screen itself stays in portrait.
+
+It reports to its delegate and never closes itself: each photo (`CapturedPhoto`, with the camera's file `data`
+and a `UIImage` `image`), cancel, a camera that couldn't start (no camera, permission refused), and a photo that
+failed. A one-photo app dismisses on the first photo; a scanner keeps taking them.
+
+**Skinning.** `CaptureCameraStyle` is one value holding everything the screen draws. Its defaults reproduce
+ContactCapture's look exactly; change only what you need. Set a new style on the controller (or pass a new one
+to `CaptureCameraView`) at any time and it is applied at once. Style is looks only: the camera session, portrait
+lock, rotation, focus and capture behave the same in every skin, and an app's own controls go in accessory slots.
+
+| Part | Fields (default) |
+|---|---|
+| Screen | `backgroundColor` (black), `tintColor` (nil: the app's; UIKit accessories inherit it), `spinnerColor` (white) |
+| `cancelButton` | `icon` (`.symbol("xmark", pointSize: 20)`), `color` (white), `backgroundColor` (clear), `accessibilityLabel` |
+| `shutter` | `diameter` (70), `fillColor` (white), `borderColor` (white), `borderWidth` (4), `icon` (`.symbol("camera.fill", pointSize: 28)`, nil for a plain disc), `iconColor` (black), `accessibilityLabel` |
+| `guidance` | `text` (nil hides the caption), `font` (system 17), `textColor` (white), `backgroundColor` (black at 50%), `cornerRadius` (10) |
+| `focusIndicator` | `color` (system yellow), `size` (70), `cornerLength` (15), `lineWidth` (1.5) |
+
+An icon is `.symbol(name, pointSize:, weight:)` or `.image(UIImage)`.
+
+```swift
+var style = CaptureCameraStyle()
+style.backgroundColor = .black
+style.guidance.text = "Fill the frame with the card"
+style.guidance.font = .preferredFont(forTextStyle: .headline)
+style.shutter.fillColor = .systemYellow
+style.shutter.icon = .image(UIImage(named: "ShutterGlyph")!)
+style.cancelButton.icon = .symbol("chevron.down", pointSize: 20)
+style.focusIndicator.color = .systemTeal
+
+camera.style = style   // applied at once, also while the screen is up
+```
+
+**Accessories.** Three slots take an app's own controls, which turn with the device like the built-in buttons:
+`.topLeading` (level with cancel), `.bottomLeading` and `.bottomTrailing` (beside the shutter, centred on it).
+Put a UIKit view or a SwiftUI view in one; a SwiftUI view set again is updated in place. Accessories are hosted
+on their own, so they don't see the environment of the view that made them: set their colours yourself.
+
+```swift
+let camera = CaptureCameraViewController(cameraService: cameraService, style: style)
+camera.delegate = self
+camera.setAccessory(locationButton, in: .topLeading)                 // UIKit
+camera.setAccessory(PageCountBadge(count: 3), in: .bottomLeading)    // SwiftUI
+present(camera, animated: true)                                      // full screen, held in portrait
+```
+
+From SwiftUI use `CaptureCameraView`, for instance in a `.fullScreenCover`:
+
+```swift
+.fullScreenCover(isPresented: $showsCamera) {
+    CaptureCameraView(cameraService: camera, style: style,
+                      accessories: [.bottomTrailing: AnyView(doneButton)],
+                      onCapture: { photo in photos.append(photo.data) },
+                      onCancel: { showsCamera = false },
+                      onFailToStart: { error in showsCamera = false })
+}
+```
+
+**Portrait in an app that rotates.** The camera screen stays in portrait while its controls turn. UIKit asks a
+view controller for its orientations only if it is the window's root or presented full screen with UIKit;
+SwiftUI's `.fullScreenCover` presents its own hosting controller, so the camera inside it is never asked. The app
+delegate is always asked, so the camera holds `InterfaceOrientationLock` while it is up, and an app that rotates
+returns the lock from its delegate:
+
+```swift
+@main
+struct MyApp: App {
+    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    // ...
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        InterfaceOrientationLock.supportedOrientations   // .all (the app's own) unless the camera is up
+    }
+}
+```
+
+A portrait-only app (ContactCapture) needs nothing. On iPad an app that takes part in multitasking (all
+orientations, no `UIRequiresFullScreen`) is not locked; the lock is for iPhone.
+
+`PageScannerView` is built on this screen: the Photos/Files menu at the top left, the last page's thumbnail (with
+the page count, opening the review) at the bottom left, and Done at the bottom right.
 
 #### Device Rotation Modifier
 
@@ -377,10 +473,11 @@ The main service class that manages camera operations.
 #### Methods
 
 - `checkPermissions() async -> Bool` - Check camera permissions
-- `prepareSession() async throws` - Setup camera session with permission checking
+- `prepareSession() async throws` - Setup camera session with permission checking; throws `.cameraUnavailable` without asking permission on a device with no back camera (the simulator)
 - `startSession() async` - Start the camera session
 - `stopSession() async` - Stop the camera session
-- `capturePhoto() async throws` - Capture a photo
+- `capturePhoto() async throws` - Capture a photo and publish it on `capturedImage`
+- `capturePhotoData() async throws -> Data` - Capture a photo and return its file data (HEIC or JPEG)
 - `clearCapturedImage()` - Clear the captured image
 - `getCurrentOrientation() -> UIDeviceOrientation` - Get current orientation
 

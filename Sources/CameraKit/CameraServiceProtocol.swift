@@ -30,6 +30,9 @@ public protocol CameraServiceProtocol {
     
     /// Clears the captured image
     func clearCapturedImage()
+
+    /// Gets the camera ready: asks permission and sets up the session. Throws `CameraError` if it can't.
+    func prepareSession() async throws
     
     /// Starts the capture session
     func startSession() async
@@ -40,6 +43,10 @@ public protocol CameraServiceProtocol {
     /// Captures a photo
     /// - Throws: CameraError if capture fails
     func capturePhoto() async throws
+
+    /// Captures a photo and returns its file data (HEIC or JPEG), with an orientation tag that turns it upright.
+    /// Unlike `capturePhoto()`, it doesn't publish on `capturedImage`.
+    func capturePhotoData() async throws -> Data
     
     /// Returns the current device orientation
     /// - Returns: The current device orientation
