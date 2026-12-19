@@ -299,6 +299,12 @@ so a list scrolled back shows them at once. Skin it for a screen with `.pageThum
 | `showsProgressWhileLoading` | off (a spinner in a small thumbnail reads as broken); on in `PageBundleView` |
 | `fadeDuration` | 0.25 s |
 
+The blank sheet is public as `PaperPageSheet(style:)`, for a launch screen or a loading page that should look like
+the thumbnails. It fills the frame it is given (`PaperPageSheet.pageAspectRatio` is a page's shape, 0.75); set
+`showsStaffLines` off in its style to put your own marks on it. `.paperSheetEdge(cornerRadius:shadowRadius:)` gives
+any view a sheet's rounded corners, hairline edge and hint of shadow, without which the light paper all but vanishes
+on a light background.
+
 #### Device Rotation Modifier
 
 In apps that are locked to a specific orientation (e.g., portrait), you may still want certain UI elements to rotate to match the physical orientation of the device, just like the native iOS Camera app. You can achieve this with the `.rotatesWithDevice()` modifier.
