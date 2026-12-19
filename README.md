@@ -284,6 +284,21 @@ orientations, no `UIRequiresFullScreen`) is not locked; the lock is for iPhone.
 `PageScannerView` is built on this screen: the Photos/Files menu at the top left, the last page's thumbnail (with
 the page count, opening the review) at the bottom left, and Done at the bottom right.
 
+**Page thumbnails.** `PageThumbnail(url:maxPixelSize:)`, used by the scanner, the review and `PageBundleView`, reads
+a page image off the main thread. Until it is read it shows a blank sheet in a page's shape with two faint staves,
+and the image fades in over it; if the image can't be read (no file, not an image) it shows the sheet with a symbol
+and stays so, and Debug builds log why (subsystem `ASimpleCameraKit`, category `PageThumbnail`). Images read are kept
+in memory (`PageThumbnailLoader`, an `NSCache` keyed by file and size, checked against the file's modification date),
+so a list scrolled back shows them at once. Skin it for a screen with `.pageThumbnailStyle(_:)`:
+
+| `PageThumbnailStyle` field | Default |
+|---|---|
+| `paperColor` | warm off-white; dim grey in dark mode |
+| `staffLineColor`, `showsStaffLines` | primary at 12 %, on |
+| `unreadableSymbol`, `symbolColor` | `doc.questionmark`, secondary |
+| `showsProgressWhileLoading` | off (a spinner in a small thumbnail reads as broken); on in `PageBundleView` |
+| `fadeDuration` | 0.25 s |
+
 #### Device Rotation Modifier
 
 In apps that are locked to a specific orientation (e.g., portrait), you may still want certain UI elements to rotate to match the physical orientation of the device, just like the native iOS Camera app. You can achieve this with the `.rotatesWithDevice()` modifier.

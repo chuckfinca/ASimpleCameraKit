@@ -99,6 +99,31 @@ final class PageBundleTests: XCTestCase {
         }
     }
 
+    /// A manifest holds file names, never paths, so an absolute one is refused like any path: no bundle written by
+    /// the kit ever held one (checked against two bundles from a phone, 2026-12-19).
+    func testReaderRejectsAnAbsolutePagePath() throws {
+        let path = "/var/mobile/Containers/Data/Application/0000/Documents/Scans/Old.pagebundle/page-001.jpg"
+        let url = try bundle(manifest: #"{"version": 1, "created": "2026-12-16T09:30:00Z", "title": null, "pages": [{"file": "\#(path)", "source": "camera", "perspectiveCorrected": true}]}"#)
+        XCTAssertThrowsError(try PageBundle(contentsOf: url)) { error in
+            XCTAssertEqual(error as? PageBundleError, .invalidPageFileName(path))
+        }
+    }
+
+    /// Reinstalling an app moves its container to a new path; the pages are found from wherever the bundle now is.
+    func testABundleMovedToAnotherFolderFindsItsPagesThere() throws {
+        let file = directory.appendingPathComponent("input.jpg")
+        try TestImages.jpegData(TestImages.plain(width: 10, height: 10)).write(to: file)
+        let before = directory.appendingPathComponent("Old container/Scans/Scan.pagebundle")
+        try PageBundle.write(pages: [.init(jpegFile: file, source: .camera, perspectiveCorrected: false)], title: nil, to: before)
+        let after = directory.appendingPathComponent("New container/Scans/Scan.pagebundle")
+        try FileManager.default.createDirectory(at: after.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: before, to: after)
+
+        let moved = try PageBundle(contentsOf: after)
+        XCTAssertEqual(moved.pageURLs, [after.appendingPathComponent("page-001.jpg")])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: moved.pageURLs[0].path))
+    }
+
     func testAvailableURLNumbersTakenNamesAndCleansThem() throws {
         let first = PageBundle.availableURL(named: "Bach: Minuet/1", in: directory)
         XCTAssertEqual(first.lastPathComponent, "Bach- Minuet-1.pagebundle")
