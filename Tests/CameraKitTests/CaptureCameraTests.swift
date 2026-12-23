@@ -24,7 +24,7 @@ final class CaptureCameraTests: XCTestCase {
 
     // MARK: Style
 
-    func testTheDefaultStyleIsContactCapturesLook() {
+    func testTheDefaultStyle() {
         let style = CaptureCameraStyle()
         XCTAssertEqual(style.backgroundColor, .black)
         XCTAssertNil(style.tintColor)
@@ -239,7 +239,7 @@ final class CaptureCameraTests: XCTestCase {
         XCTAssertEqual(photos, [Data([4]), Data([5])])
     }
 
-    func testACapturedPhotoGivesTheImageContactCaptureUses() throws {
+    func testACapturedPhotoGivesAnImage() throws {
         let data = TestImages.jpegData(TestImages.plain(width: 40, height: 30))
         let image = try XCTUnwrap(CapturedPhoto(data: data).image)
         XCTAssertEqual(image.size, CGSize(width: 40, height: 30))

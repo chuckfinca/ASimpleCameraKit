@@ -3,22 +3,19 @@ import Combine
 import CoreMotion
 import AVFoundation
 
-/// Centralized manager for device orientation tracking using Core Motion for robustness.
+/// Reads how the device is held from the accelerometer, so it works with rotation locked.
 /// Main-actor isolated: its published values drive UI, and Core Motion delivers updates on the main queue.
 @MainActor
 public final class OrientationManager: ObservableObject {
-    // MARK: - Published Properties
     @Published public private(set) var currentOrientation: UIDeviceOrientation = .portrait
+    /// The last orientation a photo can be taken in: unchanged while the device lies flat.
     @Published public private(set) var lastValidOrientation: UIDeviceOrientation = .portrait
 
     @Published public private(set) var continuousAngleRadians: Double = 0.0
 
-    // MARK: - Private Properties
     private let motionManager = CMMotionManager()
 
-    // MARK: - Initialization
     public init() {
-        print("✅ OrientationManager: Initialized.")
         startTracking()
     }
 
@@ -26,19 +23,15 @@ public final class OrientationManager: ObservableObject {
         motionManager.stopAccelerometerUpdates()
     }
 
-    // MARK: - Public Methods
     public var captureOrientation: UIDeviceOrientation { lastValidOrientation }
     public var videoOrientation: AVCaptureVideoOrientation { AVCaptureVideoOrientation(deviceOrientation: captureOrientation) ?? .portrait }
 
     public func startTracking() {
         guard motionManager.isAccelerometerAvailable else {
-            print("🛑 OrientationManager ERROR: Accelerometer is not available.")
-            return
+            return // the simulator
         }
 
-        motionManager.accelerometerUpdateInterval = 0.1 // Increase update frequency for smoother rotation
-        print("✅ OrientationManager: Starting Core Motion updates.")
-
+        motionManager.accelerometerUpdateInterval = 0.1
         // The main queue: ten small updates a second, and the published values must change on the main actor.
         motionManager.startAccelerometerUpdates(to: .main) { [weak self] (data, error) in
             guard let self = self, let data = data else { return }
@@ -59,11 +52,9 @@ public final class OrientationManager: ObservableObject {
     }
 
     public func stopTracking() {
-        print("✅ OrientationManager: Stopping Core Motion updates.")
         motionManager.stopAccelerometerUpdates()
     }
 
-    // MARK: - Private Methods
     private nonisolated static func orientation(from acceleration: CMAcceleration) -> UIDeviceOrientation {
         if abs(acceleration.z) > 0.8 { return acceleration.z < 0 ? .faceUp : .faceDown }
         if acceleration.y < -0.6 { return .portrait }

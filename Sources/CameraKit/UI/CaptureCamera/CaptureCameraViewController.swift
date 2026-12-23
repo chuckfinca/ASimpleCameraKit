@@ -5,7 +5,7 @@ import UIKit
 import ASimpleCameraKit
 
 /// What the camera screen tells its host. Every photo is reported and the screen stays up; the host decides what
-/// comes next: close after one photo (ContactCapture) or keep taking them (the page scanner).
+/// comes next: close after one photo, or keep taking them as the page scanner does.
 @MainActor
 public protocol CaptureCameraViewControllerDelegate: AnyObject {
     /// The cancel button was tapped. The screen doesn't close itself.
@@ -18,10 +18,9 @@ public protocol CaptureCameraViewControllerDelegate: AnyObject {
     func captureCamera(_ controller: CaptureCameraViewController, didFailToCaptureWith error: Error)
 }
 
-/// Where a host's own controls go. They stay still when the device turns: as in ContactCapture, only the shutter
-/// and cancel button turn.
+/// Where a host's own controls go. They stay still when the device turns; only the shutter and cancel button turn.
 public enum CaptureCameraAccessorySlot: CaseIterable, Sendable {
-    /// Top left, level with the cancel button (ContactCapture's location button).
+    /// Top left, level with the cancel button.
     case topLeading
     /// Left of the shutter, centred on it.
     case bottomLeading
@@ -30,7 +29,7 @@ public enum CaptureCameraAccessorySlot: CaseIterable, Sendable {
 }
 
 /// A full-screen camera, held in portrait: the live picture, a shutter, a cancel button, tap to focus, and slots
-/// for the host's own controls. The camera screen from ContactCapture, shared so its behaviour is got right once.
+/// for the host's own controls.
 ///
 /// The interface stays in portrait; only the shutter and cancel button turn with the device. Presented full
 /// screen with UIKit it answers `.portrait` itself. Inside SwiftUI (a `.fullScreenCover`) it is never asked, so it
@@ -229,7 +228,7 @@ public final class CaptureCameraViewController: UIViewController {
     }
 
     /// The interface is held in portrait, so the picture is too. The back camera's sensor is landscape: 90 degrees
-    /// turns it to portrait (iOS 17's angle for the `.portrait` that ContactCapture set, now deprecated).
+    /// turns it to portrait (iOS 17's angle for the deprecated `.portrait`).
     private func holdPreviewInPortrait() {
         guard let connection = previewLayer?.connection else { return }
         if #available(iOS 17.0, *) {
@@ -250,7 +249,7 @@ public final class CaptureCameraViewController: UIViewController {
 
     func rotateControls(to orientation: UIDeviceOrientation, animated: Bool) {
         let transform = Self.controlTransform(for: orientation)
-        // Only these two, as in ContactCapture, where the round shutter makes its icon the one thing seen to turn.
+        // Only these two; the round shutter makes its icon the one thing seen to turn.
         let controls = [captureButton, cancelButton]
         let turn = { controls.forEach { $0.transform = transform } }
         if animated {

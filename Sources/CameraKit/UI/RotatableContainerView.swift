@@ -1,10 +1,3 @@
-//
-//  RotatableContainerView.swift
-//  ContactCapture
-//
-//  Created by Charles Feinn on 7/12/25.
-//
-
 import SwiftUI
 import ASimpleCameraKit
 

@@ -4,8 +4,7 @@ import UIKit
 /// (the camera session, portrait lock, rotation, focus, capture) isn't styled. Apps add their own controls through
 /// accessory slots, not here.
 ///
-/// The defaults are ContactCapture's camera screen, where this screen came from. Change only what you need; set a
-/// new style on the controller at any time and it is applied at once.
+/// Change only what you need; set a new style on the controller at any time and it is applied at once.
 ///
 /// ```swift
 /// var style = CaptureCameraStyle()

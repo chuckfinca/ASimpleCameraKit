@@ -1,7 +1,6 @@
 import Foundation
 import SwiftUI
 
-/// Errors that can occur during camera operations
 public enum CameraError: LocalizedError {
     case cameraUnavailable
     case cannotAddInput
@@ -28,7 +27,6 @@ public enum CameraError: LocalizedError {
     }
 }
 
-/// A view modifier that presents an error alert
 public struct ErrorAlert: ViewModifier {
     @Binding var isPresented: Bool
     var error: Error?

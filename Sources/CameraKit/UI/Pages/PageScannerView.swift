@@ -83,7 +83,7 @@ public struct PageScannerView: View {
 
     // MARK: Parts
 
-    /// The shared camera's look, ContactCapture's, with the scanner's own words.
+    /// The shared camera's default look, with the scanner's own words.
     private var cameraStyle: CaptureCameraStyle {
         var style = CaptureCameraStyle()
         style.shutter.accessibilityLabel = retakingPageID == nil ? "Take page" : "Retake page"
@@ -134,7 +134,6 @@ public struct PageScannerView: View {
             Button { showsPhotoPicker = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
             Button { showsFileImporter = true } label: { Label("Files", systemImage: "folder") }
         } label: {
-            // Sized and coloured like ContactCapture's location button, which has this place on its screen.
             Image(systemName: "photo.on.rectangle.angled")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(.white)

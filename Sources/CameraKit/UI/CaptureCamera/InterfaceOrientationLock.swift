@@ -5,7 +5,7 @@ import UIKit
 /// Why this way: UIKit asks a view controller for its orientations only if it is the window's root or presented
 /// full screen with UIKit. SwiftUI's `.fullScreenCover` presents its own hosting controller, which answers for the
 /// whole app, so a controller inside it is never asked. The app delegate, though, is always asked; this lock is
-/// what it answers. ContactCapture never met this because its iPhone app is portrait-only.
+/// what it answers.
 ///
 /// An app that rotates returns the lock from its delegate:
 ///

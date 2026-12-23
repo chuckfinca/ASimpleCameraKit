@@ -1,13 +1,11 @@
 import AVFoundation
 import UIKit
 import Combine
+import OSLog
 import SwiftUI
 
-/// A service that manages camera functionality
 @MainActor
 public final class CameraService: NSObject, CameraServiceProtocol, ObservableObject {
-    // MARK: - Published Properties
-
     /// For a preview layer only. Configuration, start and stop happen on a background queue (`SessionQueue`).
     public var captureSession: AVCaptureSession { sessionQueue.session }
     public let capturedImage = CurrentValueSubject<UIImage?, Never>(nil)
@@ -15,17 +13,10 @@ public final class CameraService: NSObject, CameraServiceProtocol, ObservableObj
     public let isSessionRunning = CurrentValueSubject<Bool, Never>(false)
     public let error = CurrentValueSubject<Error?, Never>(nil)
 
-    // MARK: - Orientation Management
-
-    /// Orientation manager for tracking device orientation
     public let orientationManager: OrientationManager
-
-    // MARK: - Private Properties
 
     private let sessionQueue: SessionQueue
     private var cancellables = Set<AnyCancellable>()
-
-    // MARK: - Initialization
 
     public init(photoResolution: PhotoResolution = .standard) {
         self.orientationManager = OrientationManager()
@@ -35,7 +26,6 @@ public final class CameraService: NSObject, CameraServiceProtocol, ObservableObj
     }
 
     private func setupOrientationSubscription() {
-        // Forward orientation updates from manager to the deviceOrientation subject
         orientationManager.$currentOrientation
             .sink { [weak self] newOrientation in
                 self?.deviceOrientation.send(newOrientation)
@@ -67,8 +57,7 @@ public final class CameraService: NSObject, CameraServiceProtocol, ObservableObj
 
     // MARK: - Session Setup
 
-    /// A unified public method to prepare the camera.
-    /// This is the recommended way to get the camera ready.
+    /// Asks permission if need be and sets up the session. Call it before `startSession`.
     public func prepareSession() async throws {
         // Checked before permission, so a device without the camera (the simulator) isn't asked for one it can't use.
         guard Self.hasBackCamera else { throw CameraError.cameraUnavailable }
@@ -118,8 +107,6 @@ public final class CameraService: NSObject, CameraServiceProtocol, ObservableObj
         capturedImage.send(nil)
     }
 
-    /// Returns the current device orientation
-    /// - Returns: The current device orientation
     public func getCurrentOrientation() -> UIDeviceOrientation {
         return orientationManager.captureOrientation
     }
@@ -134,6 +121,8 @@ public final class CameraService: NSObject, CameraServiceProtocol, ObservableObj
 /// `photoOutput` and the device below goes through `queue`. The exception is `session` handed out for
 /// `AVCaptureVideoPreviewLayer`, which only reads it.
 private final class SessionQueue: @unchecked Sendable {
+    private static let logger = Logger(subsystem: "ASimpleCameraKit", category: "CameraService")
+
     let session = AVCaptureSession()
     private let photoOutput = AVCapturePhotoOutput()
     private let photoResolution: PhotoResolution
@@ -188,7 +177,7 @@ private final class SessionQueue: @unchecked Sendable {
                 }
                 device.unlockForConfiguration()
             } catch {
-                print("CameraService: Could not lock device for focus configuration: \(error)")
+                Self.logger.error("Could not lock the camera to focus: \(error)")
             }
         }
     }

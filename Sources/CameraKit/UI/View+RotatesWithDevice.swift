@@ -1,26 +1,16 @@
-//
-//  View+RotatesWithDevice.swift
-//  ContactCapture
-//
-//  Created by Charles Feinn on 7/12/25.
-//
-
 import SwiftUI
 import ASimpleCameraKit
 
-/// An enum to define the rotation behavior.
 public enum RotationStyle {
-    /// Rotates in discrete 90-degree steps.
+    /// In 90-degree steps.
     case discrete
-    /// Rotates smoothly and continuously with the device.
+    /// Smoothly, following the device's tilt.
     case continuous
 }
 
-// The ViewModifier that observes orientation and wraps the content in our rotatable container.
 struct RotatesWithDevice: ViewModifier {
     @State private var currentAngle: Angle = .zero
 
-    // A reference to the single source of truth for orientation.
     let orientationManager: OrientationManager
     // The rotation style to use.
     let style: RotationStyle

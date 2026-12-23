@@ -1,0 +1,21 @@
+# Example.xcodeproj is generated from this by `xcodegen`.
+name: Example
+options:
+  bundleIdPrefix: io.appsimple.camerakit
+  deploymentTarget: { iOS: "16.0" }
+packages:
+  ASimpleCameraKit: { path: .. }
+targets:
+  Example:
+    type: application
+    platform: iOS
+    sources: [ExampleApp.swift]
+    dependencies:
+      - package: ASimpleCameraKit
+        products: [ASimpleCameraKit, ASimpleCameraKitUI]
+    settings:
+      SWIFT_VERSION: "6.0"
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_NSCameraUsageDescription: To photograph the pages you scan.
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
