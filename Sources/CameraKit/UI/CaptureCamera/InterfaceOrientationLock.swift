@@ -19,8 +19,7 @@ import UIKit
 /// ```
 ///
 /// `CaptureCameraViewController` locks when it appears and unlocks when it has gone. A portrait-only app needs
-/// nothing. On iPad an app taking part in multitasking (every orientation, no `UIRequiresFullScreen`) isn't locked;
-/// the lock is for iPhone.
+/// nothing. An iPad ignores the lock; there `CaptureCameraViewController` turns itself back instead.
 @MainActor
 public enum InterfaceOrientationLock {
     /// What the app delegate should return: the app's own orientations (Info.plist) when nothing holds the lock.

@@ -176,6 +176,27 @@ final class CaptureCameraTests: XCTestCase {
         }
     }
 
+    /// An iPad's interface turns whatever the app says, so the screen must turn back.
+    func testTheScreenStaysStillOnTheGlassWhicheverWayTheInterfaceTurns() {
+        let device = CGSize(width: 800, height: 1200)
+        var shutterOnTheGlass: Set<[Int]> = []
+        for interface in [UIInterfaceOrientation.portrait, .landscapeLeft, .landscapeRight, .portraitUpsideDown] {
+            controller.view.frame.size = interface.isLandscape ? CGSize(width: 1200, height: 800) : device
+            controller.holdStageStill(in: interface)
+            XCTAssertEqual(controller.stage.bounds.size, device)
+
+            let shutter = controller.stage.convert(controller.captureButton.center, to: controller.view)
+            let onTheGlass = switch interface {
+            case .landscapeRight: CGPoint(x: 800 - shutter.y, y: shutter.x)
+            case .landscapeLeft: CGPoint(x: shutter.y, y: 1200 - shutter.x)
+            case .portraitUpsideDown: CGPoint(x: 800 - shutter.x, y: 1200 - shutter.y)
+            default: shutter
+            }
+            shutterOnTheGlass.insert([Int(onTheGlass.x.rounded()), Int(onTheGlass.y.rounded())])
+        }
+        XCTAssertEqual(shutterOnTheGlass.count, 1, "\(shutterOnTheGlass)")
+    }
+
     // MARK: Capture
 
     func testEveryPhotoIsReportedAndTheScreenStaysReady() async {

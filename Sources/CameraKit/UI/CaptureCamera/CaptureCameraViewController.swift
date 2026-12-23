@@ -31,8 +31,9 @@ public enum CaptureCameraAccessorySlot: CaseIterable, Sendable {
 /// A full-screen camera, held in portrait: the live picture, a shutter, a cancel button, tap to focus, and slots
 /// for the host's own controls.
 ///
-/// The interface stays in portrait; only the shutter and cancel button turn with the device. Presented full
-/// screen with UIKit it answers `.portrait` itself. Inside SwiftUI (a `.fullScreenCover`) it is never asked, so it
+/// Only the shutter and cancel button turn with the device. On iPhone the interface is held in portrait; on iPad,
+/// where an app can't do that, the screen turns itself back so it looks the same. Presented full screen with UIKit
+/// it answers `.portrait` itself. Inside SwiftUI (a `.fullScreenCover`) it is never asked, so it
 /// also holds `InterfaceOrientationLock` while it is up; an app that rotates returns that from its app delegate.
 public final class CaptureCameraViewController: UIViewController {
     public weak var delegate: CaptureCameraViewControllerDelegate?
@@ -53,6 +54,8 @@ public final class CaptureCameraViewController: UIViewController {
     }
 
     // Not private: the tests check them.
+    /// Holds everything on screen, still on the glass while the interface turns around it.
+    let stage = UIView()
     let focusIndicator = FocusIndicatorView()
     let activityIndicator = UIActivityIndicatorView(style: .large)
     let captureButton = UIButton(type: .system)
@@ -62,6 +65,9 @@ public final class CaptureCameraViewController: UIViewController {
 
     private let cameraService: CameraServiceProtocol
     private let previewView = UIView()
+    private let stageSafeArea = UILayoutGuide()
+    private var stageInsets: [NSLayoutConstraint] = []
+    private var interfaceTurns: NSKeyValueObservation?
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var accessoryHosts: [CaptureCameraAccessorySlot: UIHostingController<AnyView>] = [:]
     private var cancellables = Set<AnyCancellable>()
@@ -122,6 +128,14 @@ public final class CaptureCameraViewController: UIViewController {
         Task { await startCamera() }
     }
 
+    override public func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        // A half turn changes no size, so it lays nothing out by itself.
+        interfaceTurns = view.window?.windowScene?.observe(\.effectiveGeometry) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.view.setNeedsLayout() }
+        }
+    }
+
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         Task {
@@ -133,7 +147,23 @@ public final class CaptureCameraViewController: UIViewController {
 
     override public func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        previewLayer?.frame = view.bounds
+        holdStageStill(in: view.window?.windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait)
+    }
+
+    /// Undoes the interface's rotation. Laid out inside the system's rotation animation, the two cancel out all the
+    /// way through (Apple's Technical Q&A QA1890).
+    func holdStageStill(in interface: UIInterfaceOrientation) {
+        let isSideways = interface.isLandscape
+        stage.bounds.size = isSideways ? CGSize(width: view.bounds.height, height: view.bounds.width) : view.bounds.size
+        stage.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        stage.transform = Self.controlTransform(for: interface.deviceOrientation).inverted()
+
+        let insets = traitCollection.userInterfaceIdiom == .pad ? view.safeAreaInsets.sameOnEveryEdge : view.safeAreaInsets
+        for (constraint, inset) in zip(stageInsets, [insets.top, insets.left, -insets.bottom, -insets.right]) {
+            constraint.constant = inset
+        }
+        stage.layoutIfNeeded()
+        previewLayer?.frame = stage.bounds
     }
 
     // MARK: Accessories
@@ -221,13 +251,13 @@ public final class CaptureCameraViewController: UIViewController {
         guard previewLayer == nil else { return }
         let layer = AVCaptureVideoPreviewLayer(session: cameraService.captureSession)
         layer.videoGravity = .resizeAspectFill
-        layer.frame = view.bounds
+        layer.frame = stage.bounds
         previewView.layer.addSublayer(layer)
         previewLayer = layer
         holdPreviewInPortrait()
     }
 
-    /// The interface is held in portrait, so the picture is too. The back camera's sensor is landscape: 90 degrees
+    /// The stage is always in portrait, so the picture is too. The back camera's sensor is landscape: 90 degrees
     /// turns it to portrait (iOS 17's angle for the deprecated `.portrait`).
     private func holdPreviewInPortrait() {
         guard let connection = previewLayer?.connection else { return }
@@ -335,58 +365,66 @@ public final class CaptureCameraViewController: UIViewController {
     }
 
     private func setupUI() {
+        view.addSubview(stage)
+        stage.addLayoutGuide(stageSafeArea)
+        stageInsets = [
+            stageSafeArea.topAnchor.constraint(equalTo: stage.topAnchor),
+            stageSafeArea.leftAnchor.constraint(equalTo: stage.leftAnchor),
+            stageSafeArea.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+            stageSafeArea.rightAnchor.constraint(equalTo: stage.rightAnchor),
+        ]
+        NSLayoutConstraint.activate(stageInsets)
+
         previewView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(previewView)
+        stage.addSubview(previewView)
         previewView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(previewTapped(_:))))
 
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
         cancelButton.accessibilityIdentifier = "captureCameraCancel"
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
-        view.addSubview(cancelButton)
+        stage.addSubview(cancelButton)
 
         captureButton.translatesAutoresizingMaskIntoConstraints = false
         captureButton.accessibilityIdentifier = "captureCameraShutter"
         captureButton.addTarget(self, action: #selector(captureTapped), for: .touchUpInside)
-        view.addSubview(captureButton)
+        stage.addSubview(captureButton)
 
         activityIndicator.translatesAutoresizingMaskIntoConstraints = false
         activityIndicator.hidesWhenStopped = true
-        view.addSubview(activityIndicator)
+        stage.addSubview(activityIndicator)
 
         guidanceLabel.textAlignment = .center
         guidanceLabel.clipsToBounds = true
         guidanceLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(guidanceLabel)
+        stage.addSubview(guidanceLabel)
 
-        let safeArea = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            previewView.topAnchor.constraint(equalTo: view.topAnchor),
-            previewView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            previewView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            previewView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            cancelButton.topAnchor.constraint(equalTo: safeArea.topAnchor),
-            cancelButton.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -20),
-            captureButton.centerXAnchor.constraint(equalTo: safeArea.centerXAnchor),
-            captureButton.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor, constant: -20),
-            activityIndicator.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            activityIndicator.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            previewView.topAnchor.constraint(equalTo: stage.topAnchor),
+            previewView.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+            previewView.leadingAnchor.constraint(equalTo: stage.leadingAnchor),
+            previewView.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
+            cancelButton.topAnchor.constraint(equalTo: stageSafeArea.topAnchor),
+            cancelButton.trailingAnchor.constraint(equalTo: stageSafeArea.trailingAnchor, constant: -20),
+            captureButton.centerXAnchor.constraint(equalTo: stageSafeArea.centerXAnchor),
+            captureButton.bottomAnchor.constraint(equalTo: stageSafeArea.bottomAnchor, constant: -20),
+            activityIndicator.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
+            activityIndicator.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
             guidanceLabel.bottomAnchor.constraint(equalTo: captureButton.topAnchor, constant: -30),
-            guidanceLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            guidanceLabel.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
             guidanceLabel.heightAnchor.constraint(equalToConstant: 44),
-            guidanceLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            guidanceLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            guidanceLabel.leadingAnchor.constraint(equalTo: stage.leadingAnchor, constant: 20),
+            guidanceLabel.trailingAnchor.constraint(equalTo: stage.trailingAnchor, constant: -20),
         ])
 
         setupAccessoryContainers()
-        view.addSubview(focusIndicator)
+        stage.addSubview(focusIndicator)
     }
 
     private func setupAccessoryContainers() {
-        let safeArea = view.safeAreaLayoutGuide
         for slot in CaptureCameraAccessorySlot.allCases {
             let container = UIView()
             container.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(container)
+            stage.addSubview(container)
             accessoryContainers[slot] = container
         }
         // The containers have no size of their own; whatever is put in them sizes them.
@@ -394,12 +432,32 @@ public final class CaptureCameraViewController: UIViewController {
         let bottomLeading = accessoryContainers[.bottomLeading]!
         let bottomTrailing = accessoryContainers[.bottomTrailing]!
         NSLayoutConstraint.activate([
-            topLeading.topAnchor.constraint(equalTo: safeArea.topAnchor),
-            topLeading.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 20),
+            topLeading.topAnchor.constraint(equalTo: stageSafeArea.topAnchor),
+            topLeading.leadingAnchor.constraint(equalTo: stageSafeArea.leadingAnchor, constant: 20),
             bottomLeading.centerYAnchor.constraint(equalTo: captureButton.centerYAnchor),
-            bottomLeading.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor, constant: 20),
+            bottomLeading.leadingAnchor.constraint(equalTo: stageSafeArea.leadingAnchor, constant: 20),
             bottomTrailing.centerYAnchor.constraint(equalTo: captureButton.centerYAnchor),
-            bottomTrailing.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor, constant: -20),
+            bottomTrailing.trailingAnchor.constraint(equalTo: stageSafeArea.trailingAnchor, constant: -20),
         ])
+    }
+}
+
+extension UIInterfaceOrientation {
+    /// How the device is held when the interface reads upright this way. UIKit names the two landscapes oppositely.
+    var deviceOrientation: UIDeviceOrientation {
+        switch self {
+        case .landscapeLeft: .landscapeRight
+        case .landscapeRight: .landscapeLeft
+        case .portraitUpsideDown: .portraitUpsideDown
+        default: .portrait
+        }
+    }
+}
+
+private extension UIEdgeInsets {
+    /// The status bar and home indicator move round the glass as an iPad turns; the controls shouldn't.
+    var sameOnEveryEdge: UIEdgeInsets {
+        let largest = max(top, left, bottom, right)
+        return UIEdgeInsets(top: largest, left: largest, bottom: largest, right: largest)
     }
 }
