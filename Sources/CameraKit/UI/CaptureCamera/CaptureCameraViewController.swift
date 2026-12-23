@@ -98,6 +98,17 @@ public final class CaptureCameraViewController: UIViewController {
     override public var shouldAutorotate: Bool { false }
     override public var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
 
+    /// Stops a full-screen iPad app turning while the camera is up, so nothing shows behind its corners mid-turn.
+    /// In a smaller window, or before iPadOS 26, the screen turns itself back (`holdStageStill`).
+    @available(iOS 26.0, *)
+    override public var prefersInterfaceOrientationLocked: Bool { true }
+
+    override public func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // SwiftUI asks before this controller is in place, so it has to be told to ask again.
+        if #available(iOS 26.0, *) { setNeedsUpdateOfPrefersInterfaceOrientationLocked() }
+    }
+
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if holdsOrientationLock {
