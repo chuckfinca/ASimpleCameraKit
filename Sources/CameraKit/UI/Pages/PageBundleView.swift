@@ -4,10 +4,14 @@ import ASimpleCameraKit
 /// A page bundle's pages one under another, in reading order.
 public struct PageBundleView: View {
     let bundle: PageBundle
+    let title: String
     @Environment(\.pageThumbnailStyle) private var thumbnailStyle
 
-    public init(bundle: PageBundle) {
+    /// `title` is the navigation bar's, for an app that knows a better name than the bundle's own. A
+    /// `navigationTitle` set from outside this view doesn't replace the one set here, so it is passed in.
+    public init(bundle: PageBundle, title: String? = nil) {
         self.bundle = bundle
+        self.title = title ?? bundle.manifest.title ?? "Untitled"
     }
 
     public var body: some View {
@@ -24,7 +28,7 @@ public struct PageBundleView: View {
             }
             .padding()
         }
-        .navigationTitle(bundle.manifest.title ?? "Untitled")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
 

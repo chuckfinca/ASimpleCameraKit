@@ -52,13 +52,13 @@ Add ASimpleCameraKit to your project using Xcode:
 
 1. File → Add Package Dependencies
 2. Enter the repository URL: `https://github.com/chuckfinca/ASimpleCameraKit`
-3. Choose "Up to Next Minor Version" from 0.1.0 (before 1.0, a minor version may change the API)
+3. Choose "Up to Next Minor Version" from 0.2.0 (before 1.0, a minor version may change the API)
 
 Or add it to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/chuckfinca/ASimpleCameraKit", .upToNextMinor(from: "0.1.0"))
+    .package(url: "https://github.com/chuckfinca/ASimpleCameraKit", .upToNextMinor(from: "0.2.0"))
 ]
 ```
 
