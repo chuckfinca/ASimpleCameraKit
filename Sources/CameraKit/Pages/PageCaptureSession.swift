@@ -80,14 +80,16 @@ public final class PageCaptureSession: ObservableObject {
         return page.id
     }
 
-    /// A retake: the page keeps its place and gets the new photo.
-    public func replacePage(_ id: Page.ID, with input: PageInput, source: PageSource) {
-        guard let index = pages.firstIndex(where: { $0.id == id }) else { return }
+    /// A retake: the page keeps its place and gets the new photo. False if the page was deleted meanwhile.
+    @discardableResult
+    public func replacePage(_ id: Page.ID, with input: PageInput, source: PageSource) -> Bool {
+        guard let index = pages.firstIndex(where: { $0.id == id }) else { return false }
         removeFiles(of: pages[index])
         pages[index].source = source
         pages[index].state = .processing
         pages[index].usesStraightened = true
         process(input, for: id)
+        return true
     }
 
     public func deletePage(_ id: Page.ID) {

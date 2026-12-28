@@ -14,6 +14,7 @@ public struct PageScannerView: View {
     @ObservedObject var session: PageCaptureSession
     let onCancel: () -> Void
     let onDone: () -> Void
+    private let maximumPages: Int?
 
     @StateObject private var camera: CameraService
     /// Set when the camera couldn't start; the screen then offers Photos and Files.
@@ -24,11 +25,14 @@ public struct PageScannerView: View {
     @State private var showsFileImporter = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var importError: String?
+    /// Large photos, or those still in iCloud, take a while.
+    @State private var isLoadingPhotos = false
 
     public init(session: PageCaptureSession, options: PageCaptureOptions = .standard,
                 onCancel: @escaping () -> Void, onDone: @escaping () -> Void) {
         self.session = session
         _camera = StateObject(wrappedValue: CameraService(photoResolution: options.photoResolution))
+        maximumPages = options.maximumPages
         self.onCancel = onCancel
         self.onDone = onDone
     }
@@ -51,6 +55,7 @@ public struct PageScannerView: View {
 
             if let cameraUnavailableReason { cameraUnavailable(reason: cameraUnavailableReason) }
             if let retakingNumber { retakeBanner(pageNumber: retakingNumber) }
+            if isLoadingPhotos { LoadingOverlay(message: "Adding photos…") }
         }
         .background(Color.black.ignoresSafeArea())
         .sheet(isPresented: $showsReview) {
@@ -60,7 +65,7 @@ public struct PageScannerView: View {
             }, onClose: { showsReview = false })
         }
         .photosPicker(isPresented: $showsPhotoPicker, selection: $photoSelection,
-                      maxSelectionCount: retakingPageID == nil ? nil : 1,
+                      maxSelectionCount: retakingNumber == nil ? roomLeft.map { max($0, 1) } : 1,
                       selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
         .onChange(of: photoSelection) { items in
             guard !items.isEmpty else { return }
@@ -68,7 +73,7 @@ public struct PageScannerView: View {
             Task { await addPhotos(items) }
         }
         .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.image],
-                      allowsMultipleSelection: retakingPageID == nil) { result in
+                      allowsMultipleSelection: retakingNumber == nil) { result in
             switch result {
             case .success(let urls): addFiles(urls)
             case .failure(let error): importError = error.localizedDescription
@@ -86,7 +91,7 @@ public struct PageScannerView: View {
     /// The shared camera's default look, with the scanner's own words.
     private var cameraStyle: CaptureCameraStyle {
         var style = CaptureCameraStyle()
-        style.shutter.accessibilityLabel = retakingPageID == nil ? "Take page" : "Retake page"
+        style.shutter.accessibilityLabel = retakingNumber == nil ? "Take page" : "Retake page"
         return style
     }
 
@@ -158,8 +163,8 @@ public struct PageScannerView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background(Capsule().fill(Color.white))
-            .opacity(session.pages.isEmpty ? 0.4 : 1)
-            .disabled(session.pages.isEmpty)
+            .opacity(canFinish ? 1 : 0.4)
+            .disabled(!canFinish)
             .accessibilityIdentifier("pageScannerDone")
     }
 
@@ -182,6 +187,10 @@ public struct PageScannerView: View {
         .frame(width: 60, height: 60)
     }
 
+    private var canFinish: Bool { !session.pages.isEmpty && !isLoadingPhotos }
+
+    private var roomLeft: Int? { maximumPages.map { max($0 - session.pages.count, 0) } }
+
     private var pageCountText: String {
         switch session.pages.count {
         case 0: return "No pages"
@@ -203,14 +212,17 @@ public struct PageScannerView: View {
 
     /// In the order they were picked; loaded one after another so the pages keep that order.
     private func addPhotos(_ items: [PhotosPickerItem]) async {
+        isLoadingPhotos = true
+        defer { isLoadingPhotos = false }
+        var missing = 0
         for item in items {
-            do {
-                guard let data = try await item.loadTransferable(type: Data.self) else { continue }
-                add(.data(data), source: .photos)
-            } catch {
-                importError = error.localizedDescription
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                guard add(.data(data), source: .photos) else { return }
+            } else {
+                missing += 1
             }
         }
+        if missing > 0 { importError = missing == 1 ? "1 photo couldn't be loaded." : "\(missing) photos couldn't be loaded." }
     }
 
     /// Sorted by name, so "page 2" comes before "page 10"; the picker doesn't promise any order.
@@ -220,20 +232,26 @@ public struct PageScannerView: View {
             let isScoped = url.startAccessingSecurityScopedResource()
             defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
             do {
-                add(.data(try Data(contentsOf: url)), source: .files)
+                guard add(.data(try Data(contentsOf: url)), source: .files) else { return }
             } catch {
                 importError = error.localizedDescription
             }
         }
     }
 
-    /// A new page, or the page being retaken.
-    private func add(_ input: PageInput, source: PageSource) {
+    /// A new page, or the page being retaken. False, saying so, once there is no room for another.
+    @discardableResult
+    private func add(_ input: PageInput, source: PageSource) -> Bool {
         if let id = retakingPageID {
-            session.replacePage(id, with: input, source: source)
             retakingPageID = nil
-        } else {
-            session.addPage(input, source: source)
+            // Deleted in the review meanwhile, it is a new page like any other.
+            if session.replacePage(id, with: input, source: source) { return true }
         }
+        if let maximumPages, session.pages.count >= maximumPages {
+            importError = "\(maximumPages) pages is the most at once."
+            return false
+        }
+        session.addPage(input, source: source)
+        return true
     }
 }

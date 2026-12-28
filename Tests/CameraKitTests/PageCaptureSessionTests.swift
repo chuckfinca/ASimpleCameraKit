@@ -71,6 +71,14 @@ final class PageCaptureSessionTests: XCTestCase {
         XCTAssertEqual(widths(), [150])
     }
 
+    func testRetakingAPageDeletedMeanwhileSaysSo() async {
+        let id = session.addPage(page(width: 101), source: .camera)
+        session.deletePage(id)
+
+        XCTAssertFalse(session.replacePage(id, with: page(width: 150), source: .camera))
+        XCTAssertEqual(session.pages, [])
+    }
+
     func testDeleteAndReorder() async {
         let ids = (101...104).map { session.addPage(page(width: $0), source: .camera) }
         await session.waitUntilProcessed()
